@@ -1,0 +1,74 @@
+name: Build BASHAR APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate Android project
+        run: |
+          flutter create --platforms=android --org com.bashar --project-name bashar_social_downloader .
+          rm -rf test
+
+      - name: Ensure valid Android manifest
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          content = manifest.read_text(encoding='utf-8')
+          permission = '<uses-permission android:name="android.permission.INTERNET" />'
+
+          content = re.sub(
+              r'\s*<uses-permission\s+android:name="android.permission.INTERNET"\s*/>',
+              '',
+              content,
+          )
+          match = re.search(r'<manifest\b[^>]*>', content)
+          if match is None:
+              raise SystemExit('AndroidManifest.xml has no manifest root element')
+
+          content = content[:match.end()] + '\n    ' + permission + content[match.end():]
+          ET.fromstring(content)
+          manifest.write_text(content, encoding='utf-8')
+          print('AndroidManifest.xml validated successfully')
+          PY
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart source
+        run: flutter analyze --no-fatal-infosname: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BASHAR-Downloader-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
